@@ -95,6 +95,14 @@ char * GetLapsedTime(void);
         (int)((iRan2) & 0x000FFFFF) * M_RAN_INVM52)
 
 
+/* Header-only use: in a program made of several .c files, include this
+   header normally in exactly ONE of them (it then contains the
+   implementation), and define RANDOMMW_DECLARATIONS_ONLY before including it
+   in all the others (they then only see the prototypes above, and share the
+   generator state of the first one). A program with a single .c file needs
+   no special care. */
+#ifndef RANDOMMW_DECLARATIONS_ONLY
+
 /* static definitions
 
    External interface to PRNG should go via
@@ -193,7 +201,6 @@ static uint64_t melg[NN];
 static int melgi;
 static uint64_t lung; //extra state variable
 static uint64_t mag01[2]={0ULL, MATRIX_A};
-static uint64_t x;
 
 static uint64_t melg_case_1(void);
 static uint64_t melg_case_2(void);
@@ -253,6 +260,7 @@ void melg_init_uint64array(uint64_t init_key[],
 }
 
 static uint64_t melg_case_1(void) {
+    uint64_t x;
     x = (melg[melgi] & MASKU) | (melg[melgi+1] & MASKL);
     lung = (x >> 1) ^ mag01[(int)(x & 1ULL)] ^ melg[melgi+MM] ^ MAT3NEG(23, lung);
     melg[melgi] = x ^ MAT3POS(33, lung);
@@ -264,6 +272,7 @@ static uint64_t melg_case_1(void) {
 }
 
 static uint64_t melg_case_2(void) {
+    uint64_t x;
     x = (melg[melgi] & MASKU) | (melg[melgi+1] & MASKL);
     lung = (x >> 1) ^ mag01[(int)(x & 1ULL)] ^ melg[melgi+(MM-NN)] ^ MAT3NEG(23, lung);
     melg[melgi] = x ^ MAT3POS(33, lung);
@@ -275,6 +284,7 @@ static uint64_t melg_case_2(void) {
 }
 
 static uint64_t melg_case_3(void) {
+    uint64_t x;
     x = (melg[melgi] & MASKU) | (melg[melgi+1] & MASKL);
     lung = (x >> 1) ^ mag01[(int)(x & 1ULL)] ^ melg[melgi+(MM-NN)] ^ MAT3NEG(23, lung);
     melg[melgi] = x ^ MAT3POS(33, lung);
@@ -286,6 +296,7 @@ static uint64_t melg_case_3(void) {
 }
 
 static uint64_t melg_case_4(void) {
+    uint64_t x;
     x = (melg[NN-1] & MASKU) | (melg[0] & MASKL);
     lung = (x >> 1) ^ mag01[(int)(x & 1ULL)] ^ melg[MM-1] ^ MAT3NEG(23, lung);
     melg[NN-1] = x ^ MAT3POS(33, lung);
@@ -600,6 +611,24 @@ static double DRan_MELG19937(void)
 	
 	return (xx * 0x1.0p-53);
 }
+
+
+
+/* The short macro names used by the MELG19937 code above must not leak into
+   the code that includes this header. */
+#undef NN
+#undef MM
+#undef MATRIX_A
+#undef P
+#undef W
+#undef MASKU
+#undef MASKL
+#undef MAT3NEG
+#undef MAT3POS
+#undef LAG1
+#undef SHIFT1
+#undef MASK1
+#undef LAG1over
 
 
 
@@ -1518,12 +1547,21 @@ void    RanSetSeed(uint64_t uSeed)
 	(*s_fnRanSetSeed)(uSeed);
 }
 
-/* Direct jumps currently only supported by Xoshiro256+ and MELG19937.
+/* Direct jumps currently only supported by Xoshiro256+, PCG64DXSM and
+   MELG19937.
 
-   Calling RanJumpRan for other generators will crash your program!
+   Calling RanJumpRan for other generators (MWC8222, Lehmer64) is a
+   programming error: it prints a message and terminates the program.
+   Use RanSeedJump instead, which works for all generators.
 */
 void    RanJumpRan(uint64_t uJumpsize)
 {
+	if (s_fnRanJump == NULL)
+	{
+		fprintf(stderr, "randommw.h: RanJumpRan: the current PRNG does not "
+		                "support direct jumps; use RanSeedJump instead\n");
+		exit(EXIT_FAILURE);
+	}
 	(*s_fnRanJump)(uJumpsize);
 }
 
@@ -1583,13 +1621,12 @@ void    RanSetRan(const char *sRan)
 		s_fnRanJump = RanJump_MELG19937;
 		s_fnRanSeedJump = RanSeedJump_MELG19937;	
 	}
-	else // DEFAULT = FAULT
+	else // unknown generator name: this is a programming error, so stop
 	{
-		s_fnDRanu = NULL;
-		s_fnU32Ranu = NULL;
-		s_fnRanSetSeed = NULL;
-		s_fnRanJump = NULL;
-		s_fnRanSeedJump = NULL;
+		fprintf(stderr, "randommw.h: RanSetRan: unknown PRNG '%s'\n"
+		                "valid names: MWC8222, Lehmer64, PCG64DXSM, "
+		                "Xoshiro256+, MELG19937\n", sRan);
+		exit(EXIT_FAILURE);
 	}
 	/* END if ... else if ... else block */
 }
@@ -1830,6 +1867,8 @@ char * GetLapsedTime(void)
 
 
 
+
+#endif /* RANDOMMW_DECLARATIONS_ONLY */
 
 #ifdef __cplusplus
 }
